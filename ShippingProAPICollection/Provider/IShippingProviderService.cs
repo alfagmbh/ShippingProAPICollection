@@ -1,5 +1,7 @@
 ﻿using ShippingProAPICollection.Models;
 using ShippingProAPICollection.Models.Entities;
+using ShippingProAPICollection.Provider.GLS;
+using ShippingProAPICollection.Provider.GLS.Entities;
 
 namespace ShippingProAPICollection.Provider
 {
@@ -15,7 +17,7 @@ namespace ShippingProAPICollection.Provider
         public Task<List<RequestShippingLabelResponse>> RequestLabel(RequestShipmentBase request, CancellationToken cancelToken);
 
         /// <summary>
-        /// Stornieren eines Versandlabels mit der Stornierungsnummer | 
+        /// Stornieren eines Versandlabels mit der Stornierungsnummer |
         /// Cancel shipping label
         /// </summary>
         /// <param name="cancelId"></param>
@@ -48,5 +50,22 @@ namespace ShippingProAPICollection.Provider
         public Task ConfirmShipment(string confirmId, CancellationToken cancelToken);
 
         public float GetMaxPackageWeight();
+
+        /// <summary>
+        /// Sets up push notifications for tracking updates (auth and subscribe as needed) using the provider settings.
+        /// Throws when the provider rejects the setup.
+        /// </summary>
+        /// <param name="hookUri">The URL of the webhook the provider should call</param>
+        /// <param name="cancelToken">A token to cancel the operation</param>
+        /// <returns></returns>
+        public Task InitializePushNotification(string hookUri, CancellationToken cancelToken);
+
+        /// <summary>
+        /// Process incoming webhook data
+        /// </summary>
+        /// <param name="webhookData"></param>
+        /// <param name="cancelToken"></param>
+        /// <returns></returns>
+        public Task<ParcelTrackingEventResult> ProcessParcelStatusChangeNotification(ParcelStatusChangeNotification? notificationData, CancellationToken cancelToken);
     }
 }

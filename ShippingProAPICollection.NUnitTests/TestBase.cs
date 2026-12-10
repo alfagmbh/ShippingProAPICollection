@@ -41,9 +41,12 @@ namespace ShippingProAPICollection.NUnitTests
             GLSSettings glsSettings = new GLSSettings()
             {
                 ApiDomain = "https://shipit-wbm-test01.gls-group.eu:443",
-                ContactID = "276a45fkqM",
-                Password = "lXZBIF7uRccyK7Ohr64d",
-                Username = "276a45fkqM"
+                ContactID = configuration["GLS_ContactID"] ?? "",
+                Password = configuration["GLS_Password"] ?? "",
+                Username = configuration["GLS_Username"] ?? "",
+                ApplicationID = configuration["GLS_API_ID"] ?? "",
+                ApplicationSecret = configuration["GLS_API_SECRET"] ?? "",
+                PushNotificationSettings = configuration.GetSection("PushNotificationSettings:GLS1").Get<GLSPushNotificationSettings>()
             };
 
             providerSettings.AddSettings("GLS", glsSettings);
@@ -58,7 +61,8 @@ namespace ShippingProAPICollection.NUnitTests
                 NationalAccountNumber = "33333333330102",
                 LabelPrintFormat = "910-300-410",
                 APIKey = configuration["DHLAPIKey"] ?? "",
-                APILanguage = "de-DE"
+                APILanguage = "de-DE",
+                PushNotificationSettings = configuration.GetSection("PushNotificationSettings:DHL1").Get<DHLPushNotificationSettings>()
             };
 
             providerSettings.AddSettings("DHL", dhlSettings);
@@ -69,7 +73,8 @@ namespace ShippingProAPICollection.NUnitTests
                 APILanguage = "de_DE",
                 DepotNumber = "0191",
                 Username = "sandboxdpd",
-                Password = "xMmshh1"
+                Password = "xMmshh1",
+                PushNotificationSettings = configuration.GetSection("PushNotificationSettings:DPD1").Get<DPDPushNotificationSettings>()
             };
 
             providerSettings.AddSettings("DPD", dpdSettings);
@@ -97,5 +102,4 @@ namespace ShippingProAPICollection.NUnitTests
             _serviceProvider.Dispose();
         }
     }
-
 }

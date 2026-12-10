@@ -2,23 +2,25 @@
 
 using DPDLoginService2_0;
 using DPDShipmentService4_4;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
+using Newtonsoft.Json;
 using RestSharp;
 using ShippingProAPICollection.Models;
 using ShippingProAPICollection.Models.Entities;
 using ShippingProAPICollection.Models.Error;
 using ShippingProAPICollection.Models.Utils;
-using ShippingProAPICollection.Provider.DHL.Entities;
 using ShippingProAPICollection.Provider.DPD.Entities;
-using ShippingProAPICollection.Provider.GLS.Entities.Validation;
+using System.Xml.Linq;
 
 namespace ShippingProAPICollection.Provider.DPD
 {
     public class DPDShipmentService : IShippingProviderService
     {
         private readonly IMemoryCache _cache;
-        private DPDSettings providerSettings = null!;
-        private ShippingProAPIShipFromAddress defaultShipFromAddress = null!;
+        private readonly DPDSettings providerSettings = null!;
+        private readonly ShippingProAPIShipFromAddress defaultShipFromAddress = null!;
 
         public DPDShipmentService(ShippingProAPIShipFromAddress defaultShipFromAddress, DPDSettings providerSettings, IMemoryCache cache)
         {
@@ -87,7 +89,6 @@ namespace ShippingProAPICollection.Provider.DPD
             }
 
             return labels;
-
         }
 
         public async Task<ShippingCancelResult> CancelLabel(string cancelId, CancellationToken cancelToken = default)
@@ -108,7 +109,7 @@ namespace ShippingProAPICollection.Provider.DPD
 
         public async Task ConfirmShipment(string parcelId, CancellationToken cancelToken)
         {
-            throw new DHLException(ShippingErrorCode.NOT_AVAILABLE, "Feature not available for DPD");
+            throw new DPDException(ShippingErrorCode.NOT_AVAILABLE, "Feature not available for DPD");
         }
 
         /// <summary>
@@ -123,6 +124,46 @@ namespace ShippingProAPICollection.Provider.DPD
         {
             return providerSettings.MaxPackageWeight;
         }
+
+        public Task<ParcelTrackingEventResult> ProcessParcelStatusChangeNotification(ParcelStatusChangeNotification? parcelStatusChangeNotification, CancellationToken cancelToken)
+        {
+            if (parcelStatusChangeNotification is not DPDParcelStatusChangeNotification dpdParcelStatusChangeNotification ||
+                dpdParcelStatusChangeNotification.ParcelNumber is null ||
+                dpdParcelStatusChangeNotification.Status is null)
+                return Task.FromResult(new ParcelTrackingEventResult()
+                {
+                    Status = NotificationResultStatus.Failed,
+                    Message = "Invalid DPD parcel status change notification",
+                });
+
+            // Process the parcel status change notification here
+            var statusType = DPDTrackingStatusTypes.GetTrackingStatusType(dpdParcelStatusChangeNotification.Status);
+            ParcelTrackingEvent trackParcelResponse = new ParcelTrackingEvent
+            {
+                ParcelNumber = dpdParcelStatusChangeNotification.ParcelNumber,
+                Status = statusType.ToString(),
+                StatusMessage = statusType.TranslateTrackingStatusMessage(),
+                APIValue = JsonConvert.SerializeObject(dpdParcelStatusChangeNotification),
+                IsReturn = ParcelReturn.Unknown, // DPD does not provide return status in the webhook, so we cannot determine it here
+            };
+
+            return Task.FromResult(new ParcelTrackingEventResult()
+            {
+                Status = NotificationResultStatus.Success,
+                Message = DpdAcknowledge(dpdParcelStatusChangeNotification.PushId!),
+                TrackingEvent = [trackParcelResponse]
+            });
+
+            static string DpdAcknowledge(string pushId) => JsonConvert.SerializeObject(new ContentResult()
+            {
+                Content = new XElement("push",
+                              new XElement("pushid", pushId),
+                                           new XElement("status", "OK")).ToString(SaveOptions.DisableFormatting),
+                ContentType = "application/xml",
+                StatusCode = StatusCodes.Status200OK
+            });
+        }
+
         private storeOrders CreateRequestModel(DPDShipmentRequestModel request)
         {
             var order = new storeOrders();
@@ -131,17 +172,16 @@ namespace ShippingProAPICollection.Provider.DPD
             {
                 printOption = new printOption[]
                 {
-                            new printOption()
-                            {
-                                paperFormat = printOptionPaperFormat.A6,
-                                paperFormatSpecified = true,
-                                startPosition = startPosition.UPPER_LEFT,
-                                startPositionSpecified = true,
-                            }
+                    new printOption()
+                    {
+                        paperFormat = printOptionPaperFormat.A6,
+                        paperFormatSpecified = true,
+                        startPosition = startPosition.UPPER_LEFT,
+                        startPositionSpecified = true,
+                    }
                 },
                 splitByParcel = true,
             };
-
 
             var shipmentServiceData = new shipmentServiceData();
 
@@ -215,10 +255,9 @@ namespace ShippingProAPICollection.Provider.DPD
                         returns = request.ServiceType == DPDServiceType.SHOPRETURN,
                         returnsSpecified = request.ServiceType == DPDServiceType.SHOPRETURN,
                         hazardousLimitedQuantities = request.ContainsLimitedQuantities,
-                        hazardousLimitedQuantitiesSpecified = request.ContainsLimitedQuantities,  
+                        hazardousLimitedQuantitiesSpecified = request.ContainsLimitedQuantities,
                     }
-                );
-
+                           );
             }
 
             shipmentServiceData.parcels = parcels.ToArray();
@@ -259,7 +298,6 @@ namespace ShippingProAPICollection.Provider.DPD
         /// <exception cref="ShippingProviderErrorCodeException"></exception>
         private async Task<string> LoginToDPD(CancellationToken cancelToken = default)
         {
-
             string url = string.Format("https://public-{0}.dpd.com/services/LoginService/V2_0/", providerSettings.ApiDomain);
             LoginServiceClient loginClient = new LoginServiceClient(LoginServiceClient.EndpointConfiguration.LoginService_2_0_SOAP, url);
 
@@ -349,8 +387,12 @@ namespace ShippingProAPICollection.Provider.DPD
 
                 return new DPDException(ShippingErrorCode.DPD_SHIPMENT_REQUEST_ERROR, "Unknow", request);
             }
-
         }
 
+        public Task InitializePushNotification(string hookUri, CancellationToken cancelToken)
+        {
+            // DPD pushes are configured on the DPD side, nothing to set up here.
+            return Task.CompletedTask;
+        }
     }
 }

@@ -1,27 +1,31 @@
 ﻿#pragma warning disable 1998
 
+using System.Net;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using ShippingProAPICollection.Models;
+using ShippingProAPICollection.Models.Error;
 using ShippingProAPICollection.Provider;
+using ShippingProAPICollection.Provider.DHL;
+using ShippingProAPICollection.Provider.DPD;
+using ShippingProAPICollection.Provider.GLS;
 using ShippingProAPICollection.RestApi.Entities;
 using ShippingProAPICollection.RestApi.Entities.DTOs;
 using ShippingProAPICollection.RestApi.Entities.Error;
 using ShippingProAPICollection.RestApi.Helper;
-using System.Net;
 
 namespace ShippingProAPICollection.RestApi.Controllers
 {
-
     [Route("api/[controller]")]
     [ApiController]
     public class ShipmentController(
         ShippingProAPICollectionService shippingProAPICollectionService,
         ShippingProAPICollectionSettings shippingProAPICollectionSettings,
         ApplicationSettingService applicationSettingService
-        ) : ControllerBase
+                                   ) : ControllerBase
     {
+        
 
         /// <summary>
         /// Anfragen eines neuen Labels
@@ -47,7 +51,6 @@ namespace ShippingProAPICollection.RestApi.Controllers
             }).ToList();
 
             return CreatedAtAction("RequestShippingLabel", requestedLabels);
-
         }
 
         /// <summary>
@@ -194,5 +197,8 @@ namespace ShippingProAPICollection.RestApi.Controllers
             return new NoContentResult();
         }
 
-    }
+        
+
+
+    } 
 }

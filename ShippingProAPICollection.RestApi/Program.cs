@@ -1,9 +1,9 @@
+using System.Reflection;
 using Microsoft.OpenApi.Models;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using ShippingProAPICollection.RestApi.Entities;
 using ShippingProAPICollection.RestApi.Extensions;
-using System.Reflection;
 
 namespace ShippingProAPICollection.RestApi
 {
@@ -15,15 +15,16 @@ namespace ShippingProAPICollection.RestApi
 
             // Add services to the container.
             builder.Services.AddControllers(
-                options => {
+                options =>
+                {
                     options.Filters.Add<ModelValidationAttribute>();
                     options.Filters.Add<ExceptionHandlingAttribute>();
                 }
-            )
-            .AddNewtonsoftJson(options => 
-            { 
-                options.SerializerSettings.ReferenceLoopHandling = ReferenceLoopHandling.Ignore; 
-                options.SerializerSettings.Converters.Add(new StringEnumConverter()); 
+                                           )
+            .AddNewtonsoftJson(options =>
+            {
+                options.SerializerSettings.ReferenceLoopHandling = ReferenceLoopHandling.Ignore;
+                options.SerializerSettings.Converters.Add(new StringEnumConverter());
                 options.SerializerSettings.DateTimeZoneHandling = DateTimeZoneHandling.Utc;
                 options.AllowInputFormatterExceptionMessages = false;
                 options.SerializerSettings.Error += (sender, args) => throw args.ErrorContext.Error;
@@ -46,23 +47,33 @@ namespace ShippingProAPICollection.RestApi
                     }
                 }
                 c.SwaggerDoc("v1", new OpenApiInfo { Title = "ShippingProApiCollection", Version = "1.0.0" });
-              
+
                 c.OrderActionsBy((apiDesc) => $"{apiDesc.ActionDescriptor.RouteValues["controller"]}_{apiDesc.HttpMethod}");
                 c.UseOneOfForPolymorphism();
-      
             });
 
             builder.Services.AddSwaggerGenNewtonsoftSupport();
 
             builder.Services.AddMemoryCache();
 
+            if (builder.Configuration.GetValue<bool>("Tracking:Enabled"))
+            {
+                string? secretsFilePath = builder.Configuration.GetValue<string>("Tracking:SecretsFilePath");
 
-            ApplicationSettingService applicationSettingService = new ApplicationSettingService();
+                if (string.IsNullOrWhiteSpace(secretsFilePath))
+                    throw new Exception("Secret FileLocation is missing");
+
+              
+                builder.Configuration.AddJsonFile(secretsFilePath, optional: true, reloadOnChange: true);
+
+               
+            }
+
+            ApplicationSettingService applicationSettingService = new ApplicationSettingService(builder.Configuration);
             builder.Services.AddSingleton(applicationSettingService);
             builder.Services.AddSingleton(applicationSettingService.BuildCollectionSettings());
 
             builder.Services.AddScoped<ShippingProAPICollectionService>();
-
 
             var app = builder.Build();
 
