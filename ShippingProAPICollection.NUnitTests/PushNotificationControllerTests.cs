@@ -13,6 +13,7 @@ using ShippingProAPICollection.Provider.GLS;
 using ShippingProAPICollection.Provider.GLS.Entities;
 using ShippingProAPICollection.RestApi.Controllers;
 using ShippingProAPICollection.RestApi.Entities.Error;
+using ShippingProAPICollection.RestApi.Extensions;
 using System.Reflection;
 
 namespace ShippingProAPICollection.NUnitTests
@@ -150,8 +151,10 @@ namespace ShippingProAPICollection.NUnitTests
             CancellationToken ct = default,
             Func<IActionResult>? onSuccess = null)
         {
-            var method = typeof(PushNotificationController).GetMethod("HandleProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            return (Task<IActionResult>)method.Invoke(controller, new object?[] { process, ct, onSuccess })!;
+            var method = typeof(PushNotificationExtension).GetMethod("HandleProcess", BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(typeof(object));
+            Func<CancellationToken, Task<object>> processWithResult = async t => { await process(t); return null!; };
+            Func<object, IActionResult> onSuccessWithResult = _ => onSuccess?.Invoke() ?? new OkResult();
+            return (Task<IActionResult>)method.Invoke(null, new object?[] { processWithResult, onSuccessWithResult, controller.Response, NullLogger.Instance, ct })!;
         }
 
         private static Dictionary<string, string?> ValidDpdValues() => new()
@@ -722,15 +725,30 @@ namespace ShippingProAPICollection.NUnitTests
         }
 
         [Test]
+        public async Task ExtensionWithSettings_WithoutDI_BuildsServiceAndMapsResult()
+        {
+            var settings = new ShippingProAPICollectionSettings(new ShippingProAPIShipFromAddress
+            {
+                Name = "Homer Simpson", Street = "Simpsonstreet 1", ContactName = "Maggie Simpson", CountryIsoA2Code = "DE",
+                City = "Springfield", Email = "homer@duffbeer.de", PostCode = "73479", Phone = "123456789"
+            });
+            var request = new DefaultHttpContext().Request;
+
+            // No DHL provider configured: the provider lookup fails and is mapped to 400 like the controller does.
+            var result = await PushNotificationExtension.ProcessPushNotification(settings, ShippingProviderType.DHL, request);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+        }
+
+        [Test]
         public void SubscriptionsResult_AllAccepted_Returns200_AnyRejected_Returns207()
         {
-            var method = typeof(PushNotificationController).GetMethod("SubscriptionsResult", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var controller = CreateController();
+            var method = typeof(PushNotificationExtension).GetMethod("SubscriptionsResult", BindingFlags.Static | BindingFlags.NonPublic)!;
             var ok = new PushSubscriptionInfo { SubscriptionId = "1" };
             var rejected = new PushSubscriptionInfo { Error = "HTTP 400" };
 
-            var allAccepted = (IActionResult)method.Invoke(controller, new object[] { new List<PushSubscriptionInfo> { ok } })!;
-            var mixed = (IActionResult)method.Invoke(controller, new object[] { new List<PushSubscriptionInfo> { ok, rejected } })!;
+            var allAccepted = (IActionResult)method.Invoke(null, new object[] { new List<PushSubscriptionInfo> { ok } })!;
+            var mixed = (IActionResult)method.Invoke(null, new object[] { new List<PushSubscriptionInfo> { ok, rejected } })!;
 
             Assert.That(allAccepted, Is.InstanceOf<OkObjectResult>());
             Assert.That(mixed, Is.InstanceOf<ObjectResult>());

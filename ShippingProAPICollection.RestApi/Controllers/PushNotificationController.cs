@@ -4,8 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using ShippingProAPICollection.Models;
 using ShippingProAPICollection.Models.Entities;
-using ShippingProAPICollection.Models.Error;
 using ShippingProAPICollection.RestApi.Entities.Error;
+using ShippingProAPICollection.RestApi.Extensions;
 
 namespace ShippingProAPICollection.RestApi.Controllers
 {
@@ -21,8 +21,6 @@ namespace ShippingProAPICollection.RestApi.Controllers
         ILogger<PushNotificationController> logger
                                            ) : ControllerBase
     {
-        private const int ClientClosedRequest = 499;
-
         #region push notification endpoits
 
         /// <summary>
@@ -36,11 +34,8 @@ namespace ShippingProAPICollection.RestApi.Controllers
         [ProducesResponseType(typeof(ParcelTrackingEventResult), (int)HttpStatusCode.OK)]
         [ProducesResponseType(typeof(ParcelTrackingEventResult), (int)HttpStatusCode.NonAuthoritativeInformation)]
         [ProducesResponseType(typeof(void), (int)HttpStatusCode.Unauthorized)]
-        public async Task<IActionResult> ProcessPushNotification([FromRoute] ShippingProviderType type, CancellationToken ct) =>
-            await HandleProcessWithResult(
-                t => shippingProAPICollectionService.ProcessPushNotification(type, Request, t),
-                ct,
-                result => result.Status == NotificationResultStatus.Failed ? StatusCode(StatusCodes.Status203NonAuthoritative, result) : Ok(result));
+        public Task<IActionResult> ProcessPushNotification([FromRoute] ShippingProviderType type, CancellationToken ct) =>
+            shippingProAPICollectionService.ProcessPushNotification(type, Request, logger, ct);
 
 
         #endregion push notification endpoits
@@ -59,66 +54,10 @@ namespace ShippingProAPICollection.RestApi.Controllers
         [Route("{type}/ini")]
         [ProducesResponseType(typeof(IReadOnlyList<PushSubscriptionInfo>), (int)HttpStatusCode.OK)]
         [ProducesResponseType(typeof(IReadOnlyList<PushSubscriptionInfo>), StatusCodes.Status207MultiStatus)]
-        public async Task<IActionResult> Ini([FromRoute] ShippingProviderType type, [FromBody, BindRequired] PushInitRequest request, CancellationToken ct) =>
-            await HandleProcessWithResult(
-                t => shippingProAPICollectionService.InitializePushNotification(type, request.HookUri, request.TrackingNumber, t),
-                ct,
-                SubscriptionsResult);
+        public Task<IActionResult> Ini([FromRoute] ShippingProviderType type, [FromBody, BindRequired] PushInitRequest request, CancellationToken ct) =>
+            shippingProAPICollectionService.InitializePushNotification(type, request, Response, logger, ct);
 
         #endregion subscribe
-
-        #region private handle method
-
-        private IActionResult SubscriptionsResult(IReadOnlyList<PushSubscriptionInfo> subscriptions) =>
-            subscriptions.Any(s => s.Error is not null) ? StatusCode(StatusCodes.Status207MultiStatus, subscriptions) : Ok(subscriptions);
-
-        private async Task<IActionResult> HandleProcessWithResult<T>(Func<CancellationToken, Task<T>> process, CancellationToken ct, Func<T, IActionResult> onSuccess)
-        {
-            T result = default!;
-            return await HandleProcess(async t => result = await process(t), ct, () => onSuccess(result));
-        }
-
-        private async Task<IActionResult> HandleProcess(Func<CancellationToken, Task> process, CancellationToken ct, Func<IActionResult>? onSuccess = null)
-        {
-            try
-            {
-                await process(ct);
-                return onSuccess?.Invoke() ?? Ok();
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return StatusCode(ClientClosedRequest);
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                logger.LogWarning(ex, "Unauthorized push notification request.");
-                Response.Headers.WWWAuthenticate = "Basic";
-                return Unauthorized();
-            }
-            catch (ShippingProviderErrorCodeException ex)
-            {
-                // ex.Payload may contain provider responses/credentials, so it is logged by type only and never returned.
-                logger.LogWarning(ex, "Provider error while processing push notification request ({ErrorCode}).", ex.ErrorCode);
-                return BadRequest(new BadRequestReponse(new ShippingProviderErrorCodeException(ex.ErrorCode, "Provider request failed.", null)));
-            }
-            catch (InvalidOperationException ex)
-            {
-                logger.LogWarning(ex, "Invalid operation while processing push notification request.");
-                return BadRequest(new BadRequestReponse(new ShippingProviderErrorCodeException(ShippingErrorCode.UNKNOW, "Invalid operation.", null)));
-            }
-            catch (ArgumentException ex)
-            {
-                logger.LogWarning(ex, "Invalid argument while processing push notification request.");
-                return UnprocessableEntity(new UnprocessableEntityResponse(new List<string> { "Invalid argument provided." }));
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Unexpected error while processing push notification request.");
-                return StatusCode((int)HttpStatusCode.InternalServerError, new InternalServerErrorReponse("An error occurred while processing the request."));
-            }
-        }
-
-        #endregion private handle method
     }
 
     public record PushInitRequest(string HookUri, string[]? TrackingNumber = null);
