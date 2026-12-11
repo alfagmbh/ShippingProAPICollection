@@ -14,6 +14,7 @@ Welcome to our C# library, designed to integrate multiple shipping service APIs 
 	- [DHL Parcel DE Shipping](#dhl-parcel-de-shipping)
 	- [DPD](#dpd)
 	- [Trans-o-flex](#trans-o-flex)
+- [Use without dependency injection](#use-without-dependency-injection)
 - [Push notification settings (REST API)](#push-notification-settings-rest-api)
 - [REST API endpoints](#rest-api-endpoints)
 - [Add multiple contract accounts](#add-multiple-contract-accounts)
@@ -121,6 +122,29 @@ To finalize the setup, register the ShippingProAPICollectionService as a scoped 
 	};
 	providerSettings.AddSettings("TOF", tofSetting);
 
+## Use without dependency injection
+Apps that do not use dependency injection (e.g. a parent app using this project as a submodule) build the settings in code, as shown above, filling in the secrets they hold, and call `CreateService()`. All services built this way share one memory cache, so provider auth tokens stay cached. Create the service once and keep it.
+
+```csharp
+using ShippingProAPICollection;
+using ShippingProAPICollection.Models;
+using ShippingProAPICollection.Provider.GLS;
+
+var settings = new ShippingProAPICollectionSettings(defaultShipFromAddress);
+settings.AddSettings("GLS", new GLSSettings
+{
+    ApiDomain = "https://shipit-wbm-test01.gls-group.eu:443",
+    ContactID = mySecrets.GlsContactId,
+    Username = mySecrets.GlsUsername,
+    Password = mySecrets.GlsPassword,
+    ApplicationID = mySecrets.GlsApplicationId,
+    ApplicationSecret = mySecrets.GlsApplicationSecret
+});
+
+ShippingProAPICollectionService service = settings.CreateService();
+
+List<RequestShippingLabelResponse> labels = await service.RequestLabel(request);
+```
 
 
 ## Push notification settings (REST API)

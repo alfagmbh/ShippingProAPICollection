@@ -1,6 +1,5 @@
 ﻿using System.Net;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using ShippingProAPICollection.Models;
 using ShippingProAPICollection.Models.Entities;
@@ -18,21 +17,18 @@ namespace ShippingProAPICollection.RestApi.Extensions
     {
         private const int ClientClosedRequest = 499;
 
-        // Shared by the services built here, so provider auth tokens stay cached between calls (the RestApi uses its DI cache instead).
-        private static readonly MemoryCache Cache = new(new MemoryCacheOptions());
-
         /// <summary>
         /// For callers without dependency injection: builds the service from <paramref name="settings"/>
         /// (e.g. new ApplicationSettingService(configuration).BuildCollectionSettings(), or built in code).
         /// </summary>
         public static Task<IActionResult> ProcessPushNotification(ShippingProAPICollectionSettings settings, ShippingProviderType type, HttpRequest request, ILogger? logger = null, CancellationToken ct = default) =>
-            new ShippingProAPICollectionService(Cache, settings).ProcessPushNotification(type, request, logger ?? NullLogger.Instance, ct);
+            settings.CreateService().ProcessPushNotification(type, request, logger ?? NullLogger.Instance, ct);
 
         /// <summary>
         /// For callers without dependency injection: builds the service from <paramref name="settings"/>.
         /// </summary>
         public static Task<IActionResult> InitializePushNotification(ShippingProAPICollectionSettings settings, ShippingProviderType type, PushInitRequest request, HttpResponse response, ILogger? logger = null, CancellationToken ct = default) =>
-            new ShippingProAPICollectionService(Cache, settings).InitializePushNotification(type, request, response, logger ?? NullLogger.Instance, ct);
+            settings.CreateService().InitializePushNotification(type, request, response, logger ?? NullLogger.Instance, ct);
 
         /// <summary>
         /// Processes a provider push forwarded exactly as received (method, headers, query and body).
